@@ -1,0 +1,4 @@
+// SPDX-License-Identifier: MIT
+#include <windows.h>
+
+1 RT_MANIFEST "smoke.manifest"

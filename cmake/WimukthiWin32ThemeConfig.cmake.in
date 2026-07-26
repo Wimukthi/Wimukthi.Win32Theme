@@ -1,0 +1,5 @@
+@PACKAGE_INIT@
+
+include("${CMAKE_CURRENT_LIST_DIR}/WimukthiWin32ThemeTargets.cmake")
+
+check_required_components(WimukthiWin32Theme)
