@@ -548,6 +548,13 @@ static void paintGroupbox(HWND hWnd, HDC hdc, const dmlib_subclass::ButtonData& 
 	RECT rcClient{};
 	::GetClientRect(hWnd, &rcClient);
 
+	// A group box is a sibling window layered beneath its contained controls.
+	// Its erase handler intentionally suppresses the native background, so the
+	// custom painter must clear the complete client area before drawing the
+	// frame. Without this fill, pixels from the initial light-theme paint remain
+	// visible after a window is attached in dark mode.
+	::FillRect(hdc, &rcClient, dmlib::getDlgBackgroundBrush());
+
 	rcClient.bottom -= 1;
 
 	RECT rcText{ rcClient };
@@ -3314,9 +3321,9 @@ static void getProgressBarRects(HWND hWnd, RECT* rcEmpty, RECT* rcFilled) noexce
 /**
  * @brief Custom paints a progress bar control with dark mode styling.
  *
- * Draws the progress bar frame, filled portion, and background using custom
- * brushes and themed drawing. Uses the current progress state to determine the
- * visual style (e.g., normal, paused, error).
+ * Draws a flat progress track and its filled portion using custom brushes and
+ * themed drawing. Uses the current progress state to determine the visual
+ * style (e.g., normal, paused, error).
  *
  * @param[in]   hWnd            Handle to the progress bar control.
  * @param[in]   hdc             Device context to paint into.
@@ -3332,15 +3339,17 @@ static void paintProgressBar(HWND hWnd, HDC hdc, const dmlib_subclass::ProgressB
 	RECT rcClient{};
 	::GetClientRect(hWnd, &rcClient);
 
-	dmlib_paint::paintRoundFrameRect(hdc, rcClient, dmlib::getEdgePen(), 0, 0);
-
-	::InflateRect(&rcClient, -1, -1);
-	rcClient.left = 1;
-
+	RECT rcEmpty{ rcClient };
 	RECT rcFill{};
-	getProgressBarRects(hWnd, &rcClient, &rcFill);
-	::DrawThemeBackground(hTheme, hdc, PP_FILL, progressBarData.m_iStateID, &rcFill, nullptr);
+	getProgressBarRects(hWnd, &rcEmpty, &rcFill);
+
+	// The progress control already owns a well-defined client rectangle. Draw
+	// directly into it so a light/3D edge cannot leak in from the native theme.
 	::FillRect(hdc, &rcClient, dmlib::getCtrlBackgroundBrush());
+	if (!::IsRectEmpty(&rcFill))
+	{
+		::DrawThemeBackground(hTheme, hdc, PP_FILL, progressBarData.m_iStateID, &rcFill, nullptr);
+	}
 }
 
 /**

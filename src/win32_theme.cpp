@@ -4,6 +4,7 @@
 #include <Darkmodelib.h>
 #include <uxtheme.h>
 
+#include <algorithm>
 #include <cwchar>
 #include <mutex>
 
@@ -15,6 +16,107 @@ Configuration active_configuration{};
 bool initialized = false;
 bool last_high_contrast = false;
 bool last_dark = false;
+constexpr UINT_PTR kFlatProgressSubclass = 0x57465042; // "WFPB"
+
+void fill_solid_rect(HDC dc, const RECT& rect, COLORREF color) {
+    SetDCBrushColor(dc, color);
+    FillRect(dc, &rect, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+}
+
+void paint_flat_progress_bar(HWND progress_bar, HDC dc) {
+    RECT client{};
+    GetClientRect(progress_bar, &client);
+
+    const Configuration configuration = current_configuration();
+    const Palette palette = configuration.palette;
+    const COLORREF track = configuration.use_custom_palette
+                               ? palette.control_background
+                               : RGB(37, 37, 38);
+    const COLORREF fill = configuration.use_custom_palette
+                              ? palette.highlight
+                              : RGB(60, 78, 128);
+    fill_solid_rect(dc, client, track);
+
+    PBRANGE range{};
+    SendMessageW(progress_bar, PBM_GETRANGE, TRUE,
+                 reinterpret_cast<LPARAM>(&range));
+    const int position = static_cast<int>(
+        SendMessageW(progress_bar, PBM_GETPOS, 0, 0));
+    const long long span = static_cast<long long>(range.iHigh) - range.iLow;
+    if (span <= 0 || position <= range.iLow) return;
+
+    const double fraction = static_cast<double>(
+        std::clamp(position, range.iLow, range.iHigh) - range.iLow) /
+        static_cast<double>(span);
+    RECT completed{client};
+    const LONG_PTR style = GetWindowLongPtrW(progress_bar, GWL_STYLE);
+    if ((style & PBS_VERTICAL) != 0) {
+        const int height = client.bottom - client.top;
+        completed.top = completed.bottom -
+            static_cast<LONG>(fraction * static_cast<double>(height));
+    } else {
+        const int width = client.right - client.left;
+        completed.right = completed.left +
+            static_cast<LONG>(fraction * static_cast<double>(width));
+    }
+    if (!IsRectEmpty(&completed)) fill_solid_rect(dc, completed, fill);
+}
+
+LRESULT CALLBACK flat_progress_subclass_proc(
+    HWND window, UINT message, WPARAM wparam, LPARAM lparam,
+    UINT_PTR subclass_id, DWORD_PTR) {
+    switch (message) {
+        case WM_ERASEBKGND:
+            if (is_dark() && !is_high_contrast()) return TRUE;
+            break;
+        case WM_PAINT:
+            if (is_dark() && !is_high_contrast()) {
+                PAINTSTRUCT paint{};
+                HDC dc = BeginPaint(window, &paint);
+                paint_flat_progress_bar(window, dc);
+                EndPaint(window, &paint);
+                return 0;
+            }
+            break;
+        case WM_PRINTCLIENT:
+            if (is_dark() && !is_high_contrast()) {
+                paint_flat_progress_bar(window, reinterpret_cast<HDC>(wparam));
+                return 0;
+            }
+            break;
+        case WM_NCDESTROY:
+            RemoveWindowSubclass(window, flat_progress_subclass_proc, subclass_id);
+            break;
+    }
+
+    const LRESULT result = DefSubclassProc(window, message, wparam, lparam);
+    switch (message) {
+        case PBM_DELTAPOS:
+        case PBM_SETPOS:
+        case PBM_SETRANGE:
+        case PBM_SETRANGE32:
+        case PBM_SETSTATE:
+        case PBM_STEPIT:
+            InvalidateRect(window, nullptr, FALSE);
+            break;
+    }
+    return result;
+}
+
+void remove_progress_edges(HWND progress_bar) {
+    const LONG_PTR style = GetWindowLongPtrW(progress_bar, GWL_STYLE);
+    const LONG_PTR extended_style = GetWindowLongPtrW(progress_bar, GWL_EXSTYLE);
+    const LONG_PTR flat_style = style & ~static_cast<LONG_PTR>(WS_BORDER);
+    const LONG_PTR flat_extended_style = extended_style &
+        ~static_cast<LONG_PTR>(WS_EX_CLIENTEDGE | WS_EX_STATICEDGE | WS_EX_WINDOWEDGE);
+    if (flat_style == style && flat_extended_style == extended_style) return;
+
+    SetWindowLongPtrW(progress_bar, GWL_STYLE, flat_style);
+    SetWindowLongPtrW(progress_bar, GWL_EXSTYLE, flat_extended_style);
+    SetWindowPos(progress_bar, nullptr, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
+                     SWP_FRAMECHANGED);
+}
 
 UINT darkmodelib_mode(Mode mode) {
     switch (mode) {
@@ -194,6 +296,30 @@ void apply_control(HWND control, const wchar_t* light_theme) {
 
 void apply_combo_box(HWND combo_box) {
     apply_theme_class(combo_box, L"DarkMode_CFD");
+}
+
+void apply_progress_bar(HWND progress_bar) {
+    if (progress_bar == nullptr) return;
+
+    if (is_dark() && !is_high_contrast()) {
+        // The themed progress renderer can add its own light bevel even when
+        // the HWND has no border styles. Own the entire client area so the
+        // result stays flat across Windows versions and theme revisions.
+        dmlib::removeProgressBarCtrlSubclass(progress_bar);
+        SetWindowTheme(progress_bar, L"", L"");
+        // Disabling visual styles can itself add WS_EX_STATICEDGE to a
+        // progress control, so strip edge styles after the theme transition.
+        remove_progress_edges(progress_bar);
+        SetWindowSubclass(progress_bar, flat_progress_subclass_proc,
+                          kFlatProgressSubclass, 0);
+    } else {
+        RemoveWindowSubclass(progress_bar, flat_progress_subclass_proc,
+                             kFlatProgressSubclass);
+        dmlib::removeProgressBarCtrlSubclass(progress_bar);
+        apply_control(progress_bar);
+    }
+    RedrawWindow(progress_bar, nullptr, nullptr,
+                 RDW_INVALIDATE | RDW_ERASE | RDW_FRAME);
 }
 
 void apply_children(HWND parent, bool subclass) {

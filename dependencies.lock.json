@@ -3,6 +3,9 @@
     "repository": "https://github.com/ozone10/win32-darkmodelib.git",
     "commit": "fa99647299c4edb3cf662bc14f19b5451090723e",
     "version": "0.75.0",
-    "path": "third_party/darkmodelib"
+    "path": "third_party/darkmodelib",
+    "local_patches": [
+      "Clear the custom-painted group-box client with the configured dialog brush before drawing its frame."
+    ]
   }
 }

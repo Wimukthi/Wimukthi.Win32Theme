@@ -89,6 +89,9 @@ void apply_theme_class(HWND control, const wchar_t* dark_theme,
 void apply_control(HWND control);
 void apply_control(HWND control, const wchar_t* light_theme);
 void apply_combo_box(HWND combo_box);
+// Applies a flat, borderless painter in dark mode and restores the native
+// renderer in light, classic, and High Contrast modes.
+void apply_progress_bar(HWND progress_bar);
 void apply_children(HWND parent, bool subclass = true);
 
 int message_box(HWND owner, const wchar_t* text, const wchar_t* caption, UINT type);

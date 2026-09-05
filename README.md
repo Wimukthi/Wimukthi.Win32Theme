@@ -51,10 +51,13 @@ options.custom_draw_notifications = false;
 attach(main_window, options);
 ```
 
-Use `apply_control`, `apply_combo_box`, and `apply_title_bar` when controls are
-created incrementally. `apply_control(control, light_theme)` lets an application
-choose the light-mode reset class; pass `nullptr` for controls whose default
-light rendering must be restored without an explicit theme class.
+Use `apply_control`, `apply_combo_box`, `apply_progress_bar`, and
+`apply_title_bar` when controls are created incrementally. The progress helper
+uses the framework's borderless dark painter and restores native rendering in
+light, classic, and High Contrast modes. `apply_control(control, light_theme)`
+lets an application choose the light-mode reset class; pass `nullptr` for
+controls whose default light rendering must be restored without an explicit
+theme class.
 
 ## CMake
 
